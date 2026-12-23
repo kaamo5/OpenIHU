@@ -3,6 +3,7 @@ import random, re, struct
 from helpers import *
 
 ALL = patch_app.PATCHES + patch_os.PATCHES
+CHOICES = [(s, n) for s in (patch_app, patch_os) for n in s.EXPERIMENTS]
 
 
 def hw(*v): return struct.pack(f'<{len(v)}H', *v)               # (height, width) and (y, x) pairs
@@ -41,11 +42,19 @@ EXPECTED = {
     **{f'LAY-{i}': hw(840, 748) for i in range(17, 23)},
 }
 
+# The same for the experiments. KEY-1: r3 = client object, [sp+20] = the error; the calls go to 0x3b848 and 0x4199c.
+EXPERIMENTS = {
+    'fps34': {'DIPO-4': 'mov r3, #34'}, 'fps45': {'DIPO-4': 'mov r3, #45'},
+    'queue1m': {'CLI-1': 'mov r3, #0x100000; cmp r6, #4; orr r8, r3, #0', 'CLI-2': 'mov r3, #0x100000; orr r6, r3, #0',
+                'CLI-3': dw(0x100000 + 24), 'DSF-4': 'mov r3, #0x100000; orr lr, r3, #0', 'DSF-5': dw(0x100000 + 24)},
+    'refresh': {'KEY-1': f'mov r0, r3; bl . - {0x41950 - 0x3b848}; ldr r5, [sp, #20]; b . + {0x4199c - 0x41958}'},
+}
+
 
 class Tables(TestCase):
     def test_edits_are_well_formed(self):
         self.assertEqual(len({p[0] for p in ALL}), len(ALL), 'an id is used twice')
-        for pid, name, pat, at, old, new, why in ALL:
+        for pid, name, pat, at, old, new, why in ALL + patch_app.EXPERIMENTS['refresh']:
             with self.subTest(pid):
                 o = bytes.fromhex(old); self.assertEqual(len(o), len(bytes.fromhex(new))); self.assertNotEqual(old, new)
                 toks = re.findall('..', pat); self.assertEqual(''.join(toks), pat)
@@ -59,20 +68,32 @@ class Tables(TestCase):
             lo_hi = nums.split('..')
             ids |= {f'{kind}-{n}' for n in (range(int(lo_hi[0]), int(lo_hi[1]) + 1) if len(lo_hi) == 2
                                             else re.findall(r'\d+', nums))}
-        self.assertEqual(ids, {p[0] for p in ALL})
+        self.assertEqual(ids, {p[0] for p in ALL} | {'KEY-1'})
 
     def test_new_bytes_do_what_the_guide_says(self):
-        self.assertEqual(set(EXPECTED), {p[0] for p in ALL})
+        self.assertEqual(set(EXPECTED), {p[0] for p in ALL}); self.same_bytes(ALL, EXPECTED)
+
+    def test_experiments_do_what_the_guide_says(self):
+        self.assertEqual(set(EXPERIMENTS), {n for s, n in CHOICES})
+        for name, want in EXPERIMENTS.items():
+            got = [p for s, n in CHOICES if n == name for p in set(L.with_experiments(s.PATCHES, s.EXPERIMENTS, [n])) - set(s.PATCHES)]
+            with self.subTest(name): self.assertEqual({p[0] for p in got}, set(want)); self.same_bytes(got, want)
+
+    def test_1_mib_queue_holds_a_frame(self):                   # H.264: at most 3200 bits per 16x16 macroblock, plus headers
+        size = struct.unpack('<I', bytes.fromhex(dict((e[0], e[1]) for e in patch_app.EXPERIMENTS['queue1m'])['CLI-3']))[0] - 24
+        self.assertLess(-(-748 // 16) * -(-840 // 16) * 400 + 50_000, size - 16)
+
+    def same_bytes(self, edits, expected):
         self.need('clang', 'llvm-objcopy')
-        code = [p for p in ALL if isinstance(EXPECTED[p[0]], str)]; t = self.tmp(); obj = os.path.join(t, 'a.o')
+        code = [p for p in edits if isinstance(expected[p[0]], str)]; t = self.tmp(); obj = os.path.join(t, 'a.o')
         src = write(os.path.join(t, 'a.s'), ('.syntax unified\n.arm\n' + '\n'.join(
-            f'.section s{i},"ax"\n{EXPECTED[p[0]]}' for i, p in enumerate(code)) + '\n').replace(';', '\n').encode())
+            f'.section s{i},"ax"\n{expected[p[0]]}' for i, p in enumerate(code)) + '\n').replace(';', '\n').encode())
         subprocess.check_call(['clang', '--target=armv7a-none-eabi', '-c', src, '-o', obj])
-        want = dict(EXPECTED)
+        want = dict(expected)
         dump = [f'--dump-section=s{i}={os.path.join(t, str(i))}' for i in range(len(code))]
         subprocess.check_call(['llvm-objcopy', *dump, obj, os.path.join(t, 'b.o')])
         for i, p in enumerate(code): want[p[0]] = read(os.path.join(t, str(i)))
-        for p in ALL:
+        for p in edits:
             with self.subTest(p[0]): self.assertEqual(p[5], want[p[0]].hex())
 
 
@@ -90,19 +111,44 @@ class FakeOs(PatchedOs, TestCase):
         return patch_and_unpack(patch_os, write(os.path.join(t, 'stock.vbf'), fake_os()), t)
 
 
+class FakeAppExperiments(PatchedApp, TestCase):
+    experiments = ('fps34', 'queue1m', 'refresh')
+
+    @classmethod
+    def prepare(cls):
+        t = tmpdir(cls.addClassCleanup)
+        return patch_and_unpack(patch_app, write(os.path.join(t, 'stock.vbf'), fake_app()), t, cls.experiments)
+
+
+class FakeOsExperiments(PatchedOs, TestCase):
+    experiments = ('queue1m',)
+
+    @classmethod
+    def prepare(cls):
+        t = tmpdir(cls.addClassCleanup)
+        return patch_and_unpack(patch_os, write(os.path.join(t, 'stock.vbf'), fake_os()), t, cls.experiments)
+
+
 class Refusals(TestCase):
     """The scripts must stop without writing anything."""
     @classmethod
     def setUpClass(cls):
         rnd = random.Random(1)
-        cls.files = {f: file_with_patterns(patch_app.PATCHES, f, rnd) for f in ('DiPO.exe', 'DipoClient.dll')}
+        cls.files = {f: file_with_patterns(APP_EDITS, f, rnd) for f in ('DiPO.exe', 'DipoClient.dll')}
         cls.app = fake_app(cls.files)
 
-    def refused(self, data, script=patch_app, says=''):
+    def refused(self, data, script=patch_app, says='', names=()):
         t = self.tmp(); src = write(os.path.join(t, 'in.vbf'), data); dst = os.path.join(t, 'out.vbf')
-        code, out = run(script.__file__, src, dst)
+        code, out = run(script.__file__, src, dst, *names)
         self.assertNotEqual(code, 0, out); self.assertIn(says, out)
         self.assertFalse(os.path.exists(dst)); self.assertEqual(read(src), data)
+
+    def test_experiment_names(self):
+        self.refused(self.app, names=['fps60'], says='unknown experiment')
+        self.refused(self.app, names=['fps34', 'fps45'], says='choose one')
+        self.refused(self.app, patch_os, names=['refresh'], says='unknown experiment')
+        for script in (patch_app, patch_os):                    # output name forgotten
+            code, out = run(script.__file__, 'stock.vbf', 'fps34'); self.assertNotEqual(code, 0); self.assertIn('must end in .vbf', out)
 
     def test_damaged_files(self):
         i = self.app.index(b'}') + 1000; flipped = bytearray(self.app); flipped[i] ^= 1
@@ -126,6 +172,11 @@ class Refusals(TestCase):
         with self.assertRaises(SystemExit) as e:
             L.apply(bytearray(500), L.Region(bytes(300) + bytes.fromhex(t5[2]), [(0, 500)], 'f'), t5[0], t5[2], *t5[4:], t5[3], quiet)
         self.assertIn('expected', str(e.exception))
+
+    def test_refresh_checks_the_whole_pattern(self):            # not only its longest fixed run
+        d = self.files['DipoClient.dll']; pre = bytes.fromhex(patch_app.EXPERIMENTS['refresh'][0][2].split('??')[0])
+        bad = bytes([pre[0] ^ 1]) + pre[1:]                     # corrupt the KEY-1 prefix, 404 B before the edit
+        self.refused(fake_app(dict(self.files, **{'DipoClient.dll': d.replace(pre, bad)})), names=['refresh'], says='found 0 times')
 
     def test_existing_output_is_kept(self):
         t = self.tmp(); src = write(os.path.join(t, 'in.vbf'), self.app)

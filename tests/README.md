@@ -17,7 +17,7 @@ You need Python 3.8+, `liblz4`, `make`, `clang`, `lld` and `llvm`. Tests for mis
 | File | Checks |
 |---|---|
 | `test_containers.py` | VBF, LZSS, LZ4, FAT32 and CE ROM code, also with damaged data. The LZ4 output is read back with `liblz4` |
-| `test_patches.py` | what each of the 69 edits does, and the patch scripts and `vbf_tool.py` on fake parts |
+| `test_patches.py` | what each of the 69 edits and the experiments does, and the patch scripts and `vbf_tool.py` on fake parts |
 | `test_sdk.py` | app packages, the autostart patch, `ihu-check`, and a full SDK build |
 
 If you change an edit, change it in `EXPECTED` in `test_patches.py` too.

@@ -193,6 +193,37 @@ Sizes are stored as (height, width) u16 pairs, positions as (y, x).
 
 The exact search patterns are in the `PATCHES` tables at the top of `patch_app.py` and `patch_os.py`.
 
+## Experiments (smoother video, never tried in a car)
+
+Off by default. Name them after the output file, one at a time so you know which one made the difference:
+
+```
+python patch_app.py EXE_32141790.vbf app_fps34.vbf fps34
+```
+
+| name | parts | edits | what and why |
+|---|---|---|---|
+| `fps34` | app | DIPO-4: `mov r3,#34` | maxFPS 34: as many pixels per second as stock 748×480 at 60 |
+| `fps45` | app | DIPO-4: `mov r3,#45` | maxFPS 45: a third more than stock. Only if `fps34` runs well |
+| `queue1m` | **app and OS** | CLI-1..3, DSF-4, DSF-5: 2 MiB → 1 MiB | half as much video can pile up between the app and the decoder |
+| `refresh` | app | adds KEY-1 | asks the iPhone for a new full picture when a frame was lost |
+
+- **Frame rate:** 34 and 45 don't divide evenly into a 60 Hz screen, so motion could look less even than at 30.
+  It is also not known whether the iPhone follows such values.
+- **`queue1m`:** the queue is a block of memory that both parts share, so its size must be the same in both. Never flash
+  only one of the two. It matters only when the decoder falls behind; otherwise the queue is nearly empty.
+  A smaller queue also fills up sooner, and a full queue loses frames (see `refresh`), so more broken pictures than
+  before means: go back. Any realistic 748×840 frame fits: H.264 allows at most 3200 bits per macroblock, 996,400 bytes
+  for 47×53 macroblocks, which leaves about 50 KB for headers.
+- **`refresh`:** stock asks for a full picture only when the video starts. If the queue stays full for 500 ms the
+  frame is dropped and only logged, and the picture can stay broken until the iPhone happens to send a full one.
+  Limits: it asks once per failed frame, at most about twice a second for a full queue. If the very first full picture
+  is the one that gets lost, this probably doesn't help, because the decoder settings sent with it are lost too.
+
+| id | file offset | stock → new | what |
+|---|---|---|---|
+| KEY-1 | DipoClient.dll 0x40d4c (16 B) | start of the second error-log call → `mov r0,r3; bl dipo_command_force_keyframe; ldr r5,[sp,#20]; b` past the log call | the same call stock makes at video start, on the same thread. The search pattern includes that stock call, so a build where the function sits elsewhere is refused. The first log call stays and the error is still returned |
+
 ## Left out (Android Auto, in the B13 app / B17 OS but not here)
 
 - App: `AndroidAutoAdapter.dll` (portrait 720×1280 stream, margins, window/clip), `AndroidAuto.exe`.

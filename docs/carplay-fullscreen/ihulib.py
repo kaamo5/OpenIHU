@@ -547,6 +547,18 @@ class Region:
         raise IndexError(k)
 
 
+def with_experiments(patches, experiments, names):
+    """The edit list plus the chosen experiments: (id, new bytes, why) changes an edit, a full entry adds one."""
+    out = {p[0]: p for p in patches}; done = {}
+    for n in names:
+        if n not in experiments:
+            raise SystemExit(f'unknown experiment {n!r} for this part (known: {", ".join(experiments)})')
+        for e in experiments[n]:
+            if e[0] in done: raise SystemExit(f'{done[e[0]]} and {n} change the same edit ({e[0]}): choose one')
+            done[e[0]] = n; out[e[0]] = e if len(e) > 3 else out[e[0]][:5] + e[1:]
+    return list(out.values())
+
+
 def apply(img, region, pid, pattern, old, new, why, at=0, log=print):
     """Find pattern (hex, '??' = any byte) in the region exactly once; at +at, bytes old -> new."""
     pat = pattern.replace(' ', '')

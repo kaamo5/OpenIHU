@@ -43,6 +43,8 @@ new files for you to flash.
    result before writing it. If any pattern isn't found exactly once, or the bytes there aren't the stock
    bytes, **it stops and writes nothing**. That means you have a different software build. Don't force it.
 
+   Want to try smoother video? See [Experiments](PATCHES.md#experiments-smoother-video-never-tried-in-a-car).
+
 2. Flash the **app** file first, then the **OS** file. They are a matched pair: the size the app asks the
    iPhone for must exactly match what the OS decoder expects. With only one of them flashed, CarPlay shows a
    black screen.

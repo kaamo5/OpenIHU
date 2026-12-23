@@ -135,7 +135,7 @@ def file_with_patterns(patches, name, rnd):
     out = noise(rnd, 300)
     for pid, f, pat, at, old, new, why in patches:
         if f != name: continue
-        p, o = bytes.fromhex(pat), bytes.fromhex(old)
+        p, o = bytes.fromhex(pat.replace('??', '5a')), bytes.fromhex(old)
         out += (o + noise(rnd, -at - len(o)) + p if at < 0 else p) + noise(rnd, 40)
     return out
 
@@ -197,9 +197,12 @@ def os_slots(*images):
     return out
 
 
+APP_EDITS = patch_app.PATCHES + patch_app.EXPERIMENTS['refresh']
+
+
 def fake_app(files=None):
     rnd = random.Random(1)
-    files = files or {f: file_with_patterns(patch_app.PATCHES, f, rnd) for f in ('DiPO.exe', 'DipoClient.dll')}
+    files = files or {f: file_with_patterns(APP_EDITS, f, rnd) for f in ('DiPO.exe', 'DipoClient.dll')}
     return vbf(APP, [b'first block' * 9, fat32(dict(files, **{'Other.exe': noise(rnd, 900)}))])
 
 
@@ -212,10 +215,10 @@ def fake_os():
 
 
 # ------------------------------------------------------------------------------------------------ patched parts
-def patch_and_unpack(script, stock, tmp):
+def patch_and_unpack(script, stock, tmp, experiments=()):
     """Patch stock with the real script, then unpack both files. All the slow work is in subprocesses."""
     out = os.path.join(tmp, 'patched.vbf')
-    steps = [(script.__file__, stock, out)]
+    steps = [(script.__file__, stock, out, *experiments)]
     steps += [(os.path.join(CARPLAY, 'vbf_tool.py'), 'unpack', p, os.path.join(tmp, d))
               for p, d in ((stock, 'before'), (out, 'after'))]
     for s in steps:
@@ -227,6 +230,7 @@ def patch_and_unpack(script, stock, tmp):
 class PatchedPart:
     """Checks for a part patched by the real script. Used on the made-up parts and on the stock files."""
     script = None                           # patch_app or patch_os
+    experiments = ()                        # names given to the script
     image = None                            # the unpacked file that holds the edited files
 
     @classmethod
@@ -245,7 +249,7 @@ class PatchedPart:
         regions = {}
         if self.script is patch_app: fs = L.Fat32(self.before)
         else: rom = L.CeRom(self.before)
-        for pid, name, pat, at, old, new, why in self.script.PATCHES:
+        for pid, name, pat, at, old, new, why in L.with_experiments(self.script.PATCHES, self.script.EXPERIMENTS, self.experiments):
             if name not in regions:
                 if self.script is patch_app: p, size, cl = fs.find(name); pieces = fs.extents(cl, size)
                 else: pieces = rom.file(name) if name in patch_os.FILES else rom.module(name)

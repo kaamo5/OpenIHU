@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """patch_os.py - full-screen native CarPlay (748x840), OS part EXE_32141792 of the old v3.0 Volvo SPA IHU.
 
-usage:  python patch_os.py <your stock EXE_32141792.vbf> <output .vbf>
+usage:  python patch_os.py <your stock EXE_32141792.vbf> <output .vbf> [experiment ...]
 
 Pure Python 3.8+, no packages. Needs ihulib.py next to it. Takes about 10 minutes and ~1.5 GB of RAM.
 It reads YOUR file, finds every edit by a byte pattern, refuses to go on if a pattern is not found exactly
@@ -12,6 +12,8 @@ result decoded again and compared before it is written. The input file is never 
 What it changes, and why: see PATCHES.md (ids below match the table there). CarPlay edits only: the
 Android Auto parts of the B17 build are left out, so stock Android Auto code is untouched.
 Flash it together with an app part patched by patch_app.py: app and OS must agree on 748x840.
+
+Experiment (never tried in a car, see PATCHES.md): queue1m, which the app part must get too.
 """
 import hashlib, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -125,10 +127,19 @@ PATCHES = [
 ]
 FILES = {'layoutCreators.dat'}          # ROM files; everything else is a ROM module (exe/dll)
 
+# Off unless named on the command line. (id, new bytes, what it does) changes an edit above.
+EXPERIMENTS = {
+    'queue1m': [                        # the same size as queue1m in patch_app.py: both parts share this memory
+        ('DSF-4', '0136a0e300e083e3', 'largest CarPlay sample accepted 0x70800 -> 1 MiB'),
+        ('DSF-5', '18001000', 'sample buffer size literal 0x70818 -> 0x100018 (1 MiB + 24)')],
+}
+
 
 def main():
-    if len(sys.argv) != 3: sys.exit(__doc__)
-    src, dst = sys.argv[1:3]
+    if len(sys.argv) < 3: sys.exit(__doc__)
+    src, dst, *names = sys.argv[1:]
+    patches = L.with_experiments(PATCHES, EXPERIMENTS, names)
+    if not dst.lower().endswith('.vbf'): sys.exit(f'{dst}: the output name must end in .vbf')
     if os.path.exists(dst): sys.exit(f'{dst} already exists: output must be a new file')
     t0 = time.time()
     raw = open(src, 'rb').read()
@@ -147,8 +158,8 @@ def main():
     rom = L.CeRom(nk)
     new = bytearray(nk)
     regions = {}
-    print('patching:')
-    for pid, name, pat, at, old, newb, why in PATCHES:
+    print(f'patching{" with UNTESTED experiments: " + ", ".join(names) if names else ""}:')
+    for pid, name, pat, at, old, newb, why in patches:
         if name not in regions:
             regions[name] = L.Region(nk, rom.file(name) if name in FILES else rom.module(name), name)
         L.apply(new, regions[name], pid, pat, old, newb, why, at)
@@ -164,7 +175,9 @@ def main():
     L.vbf_parse(out)                               # file_checksum self-check
     with open(dst, 'wb') as f: f.write(out)
     print(f'output {dst}\n       {len(out)} bytes  sha256 {hashlib.sha256(out).hexdigest().upper()}')
-    print(f'{len(PATCHES)} edits, done in {time.time() - t0:.0f} s')
+    print(f'{len(patches)} edits, done in {time.time() - t0:.0f} s')
+    if 'queue1m' in names:
+        print('queue1m: patch the app part with queue1m too, and flash both; never flash only one')
 
 
 if __name__ == '__main__':

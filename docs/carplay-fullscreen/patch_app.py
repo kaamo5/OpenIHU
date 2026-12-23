@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """patch_app.py - full-screen native CarPlay (748x840), app part EXE_32141790 of the old v3.0 Volvo SPA IHU.
 
-usage:  python patch_app.py <your stock EXE_32141790.vbf> <output .vbf>
+usage:  python patch_app.py <your stock EXE_32141790.vbf> <output .vbf> [experiment ...]
 
 Pure Python 3.8+, no packages. Needs ihulib.py next to it. Takes about 5 minutes and ~2.5 GB of RAM
 (the app part decodes to a 400 MB FAT32 volume). It reads YOUR file, finds DiPO.exe and DipoClient.dll on
@@ -12,6 +12,8 @@ whole block decoded again and compared before it is written. The input file is n
 
 What it changes, and why: see PATCHES.md. CarPlay edits only (DiPO.exe, DipoClient.dll); the Android
 Auto files are not touched. Flash it together with an OS part patched by patch_os.py.
+
+Experiments (never tried in a car, see PATCHES.md): fps34, fps45, refresh, and queue1m, which the OS part must get too.
 """
 import hashlib, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -58,10 +60,27 @@ PATCHES = [
      'CarPlay frame buffer literal 0x70818 -> 0x200018'),
 ]
 
+# Off unless named on the command line. (id, new bytes, what it does) changes an edit above; a full entry adds one.
+EXPERIMENTS = {
+    'fps34': [('DIPO-4', '2230a0e3', 'screen maxFPS 60 -> 34')],
+    'fps45': [('DIPO-4', '2d30a0e3', 'screen maxFPS 60 -> 45')],
+    'queue1m': [                        # the same size as queue1m in patch_os.py: both parts share this memory
+        ('CLI-1', '0136a0e3040056e3008083e3', 'CarPlay frame buffer 0x70800 -> 1 MiB'),
+        ('CLI-2', '0136a0e3006083e3', 'CarPlay frame buffer (second site) 0x70800 -> 1 MiB'),
+        ('CLI-3', '18001000', 'CarPlay frame buffer literal 0x70818 -> 0x100018')],
+    # The pattern starts at the stock call to dipo_command_force_keyframe, 404 bytes earlier: that call and the fixed
+    # distance prove that the new call lands on the same function. Another build is refused.
+    'refresh': [
+        ('KEY-1', 'DipoClient.dll', '22e8ffeb0130a0e31930c7e5' + '??' * 392 + '383093e5343093e50360b0e10f00000a54309fe5', 404, '383093e5343093e50360b0e10f00000a',
+         '0300a0e1bce7ffeb14509de50f0000ea', 'frame lost: second error log call -> dipo_command_force_keyframe')],
+}
+
 
 def main():
-    if len(sys.argv) != 3: sys.exit(__doc__)
-    src, dst = sys.argv[1:3]
+    if len(sys.argv) < 3: sys.exit(__doc__)
+    src, dst, *names = sys.argv[1:]
+    patches = L.with_experiments(PATCHES, EXPERIMENTS, names)
+    if not dst.lower().endswith('.vbf'): sys.exit(f'{dst}: the output name must end in .vbf')
     if os.path.exists(dst): sys.exit(f'{dst} already exists: output must be a new file')
     t0 = time.time()
     raw = open(src, 'rb').read()
@@ -80,8 +99,8 @@ def main():
     fs = L.Fat32(vol)
     new = bytearray(vol)
     regions = {}
-    print('patching:')
-    for pid, name, pat, at, old, newb, why in PATCHES:
+    print(f'patching{" with UNTESTED experiments: " + ", ".join(names) if names else ""}:')
+    for pid, name, pat, at, old, newb, why in patches:
         if name not in regions:
             path, size, cl = fs.find(name)
             regions[name] = L.Region(vol, fs.extents(cl, size), path)
@@ -94,7 +113,9 @@ def main():
     L.vbf_parse(out)                               # file_checksum self-check
     with open(dst, 'wb') as f: f.write(out)
     print(f'output {dst}\n       {len(out)} bytes  sha256 {hashlib.sha256(out).hexdigest().upper()}')
-    print(f'{len(PATCHES)} edits, done in {time.time() - t0:.0f} s')
+    print(f'{len(patches)} edits, done in {time.time() - t0:.0f} s')
+    if 'queue1m' in names:
+        print('queue1m: patch the OS part with queue1m too, and flash both; never flash only one')
 
 
 if __name__ == '__main__':

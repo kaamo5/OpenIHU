@@ -8,7 +8,8 @@ STOCK_DIR = os.environ.get('IHU_STOCK_DIR')
 STOCK = {APP: ('1B03C75E', '779F0518'), OS: ('473D03B8', '7301ACE6')}      # start and end of the SHA-256, from PATCHES.md
 # SHA-256 of the patched parts. None = nobody has recorded it yet: the test then prints the hash to put here.
 # A changed edit or encoder changes it; record a new one only after all other tests in this file pass.
-PATCHED = {APP: None, OS: None}
+PATCHED = {APP: '9EB5EE825698C76E5FCC9B12FAF5AB5DB00E5CC929C2E17069C0A1CFD9A9AB6D',
+           OS: '48EF8BDC376F8AA89C4E6BBCBB2F7302DDBC5E7C20F69A8A590BBDA9D3B9037D'}
 jobs = {}
 
 
@@ -41,7 +42,14 @@ class StockPart:
         self.assertEqual(h, PATCHED[self.part])
 
 
-class StockApp(StockPart, PatchedApp, TestCase): part = APP
+class StockApp(StockPart, PatchedApp, TestCase):
+    part = APP
+
+    def test_refresh_experiment_lands_where_it_was_worked_out(self):     # its call is relative to this address
+        pid, name, pat, at, old, new, why = patch_app.EXPERIMENTS['refresh'][0]; places = []
+        fs = L.Fat32(self.before); p, size, cl = fs.find(name)
+        L.apply(bytearray(self.before), L.Region(self.before, fs.extents(cl, size), name), pid, pat, old, new, why, at, places.append)
+        self.assertIn('+0x40d4c:', places[0])
 
 
 class StockOs(StockPart, PatchedOs, TestCase): part = OS
