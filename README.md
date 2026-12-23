@@ -13,8 +13,8 @@ Go there for the SDK, the full-screen CarPlay guide, issues and everything else.
 ## What this fork is
 
 A personal place to try out changes to the OpenIHU code. It isn't an official version, it isn't supported, and it
-may be broken or out of date at any time. The changes are in separate
-[branches](https://github.com/kaamo5/OpenIHU/branches).
+may be broken or out of date at any time. The changes are in `main` and in separate
+[branches](https://github.com/kaamo5/OpenIHU/branches). See [`tests/`](tests/) for how they are checked.
 
 So far they have only been checked with made-up test files and, for part of the SDK, in an emulator. That doesn't
 show that they are safe in a car.
