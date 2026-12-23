@@ -156,12 +156,55 @@ Two stages that fit together:
   a full `768×1024` fullscreen layout (vs the ~768×876 app area) is unverified. Status-bar
   edge-to-edge may still need HMI changes.
 
+### 9. The USB `DATA` install is an unauthenticated, fully-privileged write primitive
+The `DATA`/CDDB install path (finding #1) is not a sandboxed app installer — at the code level
+it reduces to an **arbitrary file write that runs as trusted code**. Four separate gates that
+would normally stop this are each absent:
+- **No install validation.** `InstallDataValidationLib.dll`'s entry `StartValidation` is a
+  stub that `return 0`. The only real check in that library is `SwCompatibleCheck` /
+  `SwCompatibleCheckForOTA` — a software **version/part** compatibility test, not a security
+  or path check.
+- **No path sanitization.** `DTS.exe` is the installer: it parses the `description={…}` CDDB
+  descriptor (`FUN_0005f244`) and takes the per-file destination path **raw**. Neither `DTS.exe`
+  nor `OTAManager.exe` contains any `PathCanonicalize`, `..`-rejection, traversal-guard or
+  destination-root-pin string; the path builders format `\HDD4` + the raw path and hand it to
+  the file APIs, which resolve `..` themselves. The documented install method already relies on
+  this (`HDD4\z\..\..\HDD3\Qt\…` climbs out of the `\HDD4` download root), so traversal to any
+  writable path is the mechanism, not a bug being guessed at.
+- **No code signing.** As in finding #1 / #6, module load invokes no `OEMCertifyModule` /
+  `CeGetModuleTrust`; a planted `.exe`/`.dll` executes.
+- **No trust model.** The WinCE two-tier security model is **not enabled** on this build:
+  `OEMCertifyModule`, `CeGetModuleTrust`, `CeSetModuleTrust` have **zero** references anywhere,
+  and `CeGetCurrentTrust` / `SetProcPermissions` / `SetKMode` exist **only as `coredll` exports,
+  called by no application or driver**. Nothing assigns or checks module trust, so every module
+  loads **trusted** = full privilege (kernel-mode via `SetKMode`, direct device I/O, driver
+  load, protected-registry write).
+- **Flash is reachable from that privilege level.** The flash is a standard WinCE block device
+  (`FMD_*`, `IOCTL_DISK`), and `Diag.exe` — an ordinary user-mode app — already drives the
+  boot-area path (`NLOADINGINFO::SetBootArea`, a boot-slot selector in `NDeviceLib.dll`). A
+  trusted process can open the same device via `CreateFile` + `DeviceIoControl`.
+- **Chain:** USB `DATA` VBF (unsigned, unsanitized dest) → **arbitrary write** → planted binary
+  → **runs trusted** → can drive the flash block device ⇒ **reflash the OS from within**, with
+  no OBD/DoIP session and no UDS `0x27` SecurityAccess.
+- **Implication:** this is a **no-OBD route to fullscreen CarPlay** — patch `HMIManager`'s
+  `748×480` / `RunningAppArea` geometry (finding #2, #8) by writing a modified OS from a USB
+  stick. It is the *powerful* route; the finding #8 app-window route is the *safe* one (never
+  touches the OS).
+- **Caveats (important):** this is proven **statically**, not executed on a unit. `SetBootArea`
+  only *selects* a boot slot — writing a new `nk.bin` image to flash is a **separate, nontrivial,
+  brick-risky** step this analysis did **not** build. Keep an OBD/DoIP flasher (J2534/DoIP) on
+  hand for recovery before attempting any from-within reflash.
+
 ---
 
 ## Still open
 1. Does the `\HDD3\Qt` self-heal install actually register a tile on a running unit? (Untested.)
 2. Does the IHU bootloader support booting a patched `nk.bin` from USB? (BL not in these files.)
 3. Exact Qt5 build/version to match for ABI compatibility.
+4. **Finding #9 on hardware:** install an unsigned test binary via the `DATA` path, confirm it
+   runs and can open the flash block device. (Static proof only; not run on a unit.)
+5. **The `nk.bin`→flash write sequence** + a tested un-brick/recovery plan, before any
+   from-within reflash.
 
 ## Not published here (and why)
 The firmware (`*.vbf`, `nk.bin`, `app.bin`), the extracted `.exe`/`.dll` modules, and raw
@@ -181,3 +224,5 @@ method above.
   this fork builds on.
 - **[sls13n (saki)](https://github.com/sls13n)** — the `CDC-NCM` keyword behind finding #7
   (USB networking / wireless-CarPlay-adapter path), and the Sensus SDK work.
+- **sasdallas** — the Discord observation that the VBF USB-install path is "an arbitrary RW
+  that grants full code execution," which prompted the finding #9 verification above.
