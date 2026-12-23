@@ -4,3 +4,4 @@ __pycache__/
 *.vbf
 nk.bin
 block[0-9]*.bin
+vbf/
