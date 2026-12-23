@@ -46,15 +46,27 @@ cited as evidence, not reproductions of code.
 ## Findings
 
 ### 1. Custom-app install — no signature gate (USB, no dealer, no flash)
-- Route: drop `0x<PackageID>/app/<files + ManifestFile.ini>` onto **`\HDD3\Qt`** via USB,
-  power-cycle; **`QtArbiter.exe`** self-heal scans and registers the tile.
-- **`QtArbiter.exe` imports zero `Crypt*`/signature APIs** and is not among the modules that
-  reference signature verification. Its OTA handlers (`OTAReplyInstallPermission`,
-  `HMIReplyInstallCheck`, `OTAInstallStatus`) are **IPC permission/coordination handshakes,
-  not authorization**. Install is **manifest-checked only**.
-- Tooling in this repo: `sdk/tools/ihu-usbpack.py`, `ihu-manifest.py`.
-- **Status:** derived by static analysis; **not yet confirmed on a running unit** — that is
-  the first thing to verify on a car.
+Two stages that fit together:
+- **Delivery — a `DATA`/CDDB VBF** installed via the unit's own software-download. The VBF's
+  inner `description={…}` descriptor borrows CDDB part `32218469` (`ecu_address 0x1201`) and,
+  per file, records dest path, length, absolute offset and a **CRC-32**. The dest path trick
+  `HDD4\z\..\..\HDD3\Qt\0x<PackageID>\app\` lands the files under `\HDD3\Qt`. Integrity is
+  **CRC only** (CRC16/CCITT per block, CRC32 of the body, CRC32 per file) — no signature, no
+  key, confirmed at the byte level by the container format. The unit re-installs only when
+  `sw_version` is bumped (the "version rule"); the change is IHU-local and reversible.
+- **Registration — `QtArbiter.exe`.** Once files are in `\HDD3\Qt\<id>\app`, QtArbiter reads
+  `ManifestFile.ini` and registers the launcher tile.
+- **Matches the disassembly:** `QtArbiter.exe` imports **zero `Crypt*`/signature APIs** and is
+  not among the modules that reference signature verification; its OTA handlers
+  (`OTAReplyInstallPermission`, `HMIReplyInstallCheck`, `OTAInstallStatus`) are **IPC
+  permission/coordination handshakes, not authorization**.
+- **Tooling:** [`madboydwg/vbf-usb-pack`](https://github.com/madboydwg/vbf-usb-pack) (MIT)
+  builds the installable DATA VBF and documents the `ManifestFile.ini` contract (incl.
+  `QtVersionRequirement = 511` → Qt 5.1.1, `AudioOutputPriority`, `ServiceProcessName`). This
+  repo's `sdk/tools/` (`ihu-manifest.py` etc.) help build the app binary.
+- **Status:** CRC-only path confirmed by both static analysis and the published byte format.
+  Still unproven: whether a given unit accepts this **unsigned** DATA container (per
+  vbf-usb-pack's own caveat) — verify a hello-tile on the car first.
 
 ### 2. Full-screen CarPlay — requires flash or USB-boot (no in-place no-flash edit)
 - The CarPlay video rectangle is a `748x480` layout literal (`%dx%d+%d+%d`), vs the
@@ -116,3 +128,14 @@ The firmware (`*.vbf`, `nk.bin`, `app.bin`), the extracted `.exe`/`.dll` modules
 Ghidra decompiler / string dumps are Volvo's copyrighted code — omitted deliberately. Bring
 your own firmware (from your own unit / VIDA) to reproduce or extend the analysis with the
 method above.
+
+---
+
+## Credits
+- **[madboydwg/vbf-usb-pack](https://github.com/madboydwg/vbf-usb-pack)** (MIT) — the
+  USB-installable `DATA`/CDDB VBF packer and the documented `ManifestFile.ini` contract. The
+  install-path details in finding #1 (CDDB part borrow, CRC-only integrity, the `\HDD3\Qt`
+  dest trick, the version rule, the manifest fields) come from that project; it independently
+  confirms the no-signature install this analysis found in `QtArbiter.exe`.
+- **[x119/OpenIHU](https://github.com/x119/OpenIHU)** — the upstream SDK and CarPlay tooling
+  this fork builds on.
