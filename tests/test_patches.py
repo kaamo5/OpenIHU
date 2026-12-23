@@ -44,7 +44,6 @@ EXPECTED = {
 
 # The same for the experiments. KEY-1: r3 = client object, [sp+20] = the error; the calls go to 0x3b848 and 0x4199c.
 EXPERIMENTS = {
-    'fps34': {'DIPO-4': 'mov r3, #34'}, 'fps45': {'DIPO-4': 'mov r3, #45'},
     'queue1m': {'CLI-1': 'mov r3, #0x100000; cmp r6, #4; orr r8, r3, #0', 'CLI-2': 'mov r3, #0x100000; orr r6, r3, #0',
                 'CLI-3': dw(0x100000 + 24), 'DSF-4': 'mov r3, #0x100000; orr lr, r3, #0', 'DSF-5': dw(0x100000 + 24)},
     'refresh': {'KEY-1': f'mov r0, r3; bl . - {0x41950 - 0x3b848}; ldr r5, [sp, #20]; b . + {0x4199c - 0x41958}'},
@@ -112,7 +111,7 @@ class FakeOs(PatchedOs, TestCase):
 
 
 class FakeAppExperiments(PatchedApp, TestCase):
-    experiments = ('fps34', 'queue1m', 'refresh')
+    experiments = ('queue1m', 'refresh')
 
     @classmethod
     def prepare(cls):
@@ -145,10 +144,10 @@ class Refusals(TestCase):
 
     def test_experiment_names(self):
         self.refused(self.app, names=['fps60'], says='unknown experiment')
-        self.refused(self.app, names=['fps34', 'fps45'], says='choose one')
+        self.refused(self.app, names=['queue1m', 'queue1m'], says='choose one')
         self.refused(self.app, patch_os, names=['refresh'], says='unknown experiment')
         for script in (patch_app, patch_os):                    # output name forgotten
-            code, out = run(script.__file__, 'stock.vbf', 'fps34'); self.assertNotEqual(code, 0); self.assertIn('must end in .vbf', out)
+            code, out = run(script.__file__, 'stock.vbf', 'queue1m'); self.assertNotEqual(code, 0); self.assertIn('must end in .vbf', out)
 
     def test_damaged_files(self):
         i = self.app.index(b'}') + 1000; flipped = bytearray(self.app); flipped[i] ^= 1
