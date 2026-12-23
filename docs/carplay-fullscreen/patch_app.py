@@ -13,7 +13,7 @@ whole block decoded again and compared before it is written. The input file is n
 What it changes, and why: see PATCHES.md. CarPlay edits only (DiPO.exe, DipoClient.dll); the Android
 Auto files are not touched. Flash it together with an OS part patched by patch_os.py.
 
-Experiments (never tried in a car, see PATCHES.md): fps34, fps45, refresh, and queue1m, which the OS part must get too.
+Experiments (never tried in a car, see PATCHES.md): refresh, and queue1m, which the OS part must get too.
 """
 import hashlib, os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -62,8 +62,6 @@ PATCHES = [
 
 # Off unless named on the command line. (id, new bytes, what it does) changes an edit above; a full entry adds one.
 EXPERIMENTS = {
-    'fps34': [('DIPO-4', '2230a0e3', 'screen maxFPS 60 -> 34')],
-    'fps45': [('DIPO-4', '2d30a0e3', 'screen maxFPS 60 -> 45')],
     'queue1m': [                        # the same size as queue1m in patch_os.py: both parts share this memory
         ('CLI-1', '0136a0e3040056e3008083e3', 'CarPlay frame buffer 0x70800 -> 1 MiB'),
         ('CLI-2', '0136a0e3006083e3', 'CarPlay frame buffer (second site) 0x70800 -> 1 MiB'),

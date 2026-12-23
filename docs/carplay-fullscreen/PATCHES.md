@@ -198,18 +198,16 @@ The exact search patterns are in the `PATCHES` tables at the top of `patch_app.p
 Off by default. Name them after the output file, one at a time so you know which one made the difference:
 
 ```
-python patch_app.py EXE_32141790.vbf app_fps34.vbf fps34
+python patch_app.py EXE_32141790.vbf app_refresh.vbf refresh
 ```
 
 | name | parts | edits | what and why |
 |---|---|---|---|
-| `fps34` | app | DIPO-4: `mov r3,#34` | maxFPS 34: as many pixels per second as stock 748×480 at 60 |
-| `fps45` | app | DIPO-4: `mov r3,#45` | maxFPS 45: a third more than stock. Only if `fps34` runs well |
 | `queue1m` | **app and OS** | CLI-1..3, DSF-4, DSF-5: 2 MiB → 1 MiB | half as much video can pile up between the app and the decoder |
 | `refresh` | app | adds KEY-1 | asks the iPhone for a new full picture when a frame was lost |
 
-- **Frame rate:** 34 and 45 don't divide evenly into a 60 Hz screen, so motion could look less even than at 30.
-  It is also not known whether the iPhone follows such values.
+- **Frame rate:** stays at 30, with no switch. 60 is 75% more pixels per second than stock 748×480 at 60. Apple's
+  CarPlay Simulator offers only 30 and 60, and it is not known whether the iPhone follows values in between.
 - **`queue1m`:** the queue is a block of memory that both parts share, so its size must be the same in both. Never flash
   only one of the two. It matters only when the decoder falls behind; otherwise the queue is nearly empty.
   A smaller queue also fills up sooner, and a full queue loses frames (see `refresh`), so more broken pictures than
