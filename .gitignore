@@ -1,2 +1,6 @@
 __pycache__/
 *.pyc
+# Volvo software: never commit it
+*.vbf
+nk.bin
+block[0-9]*.bin
