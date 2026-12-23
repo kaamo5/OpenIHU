@@ -116,6 +116,25 @@ Two stages that fit together:
 - **The security boundaries sit at network/TLS — not at app install or app load.** No
   `OEMCertifyModule`/`CeGetModuleTrust` gate on module load was found.
 
+### 7. USB networking — CDC-NCM / RNDIS / USB tether are present
+- The firmware carries **CDC-NCM** (`CdcNcm`, `cdc_ncm`, `CDC_NCM`, `USB_NCM`), **RNDIS**,
+  **USBFN** (USB device/function mode) and **USB tethering** (`UsbTether`) strings. (Keyword
+  credit: sls13n / saki.)
+- **Why it's there:** wired Apple CarPlay runs over exactly this — the iPhone presents as a
+  USB-Ethernet (NCM) device and tunnels the CarPlay IP protocol (H.264 + audio + touch). So
+  the IHU's existing wired-CarPlay transport *is* CDC-NCM.
+- **What it enables:**
+  - A **generic wireless CarPlay adapter** (CarlinKit / U2W-style) can present to the IHU's
+    stock CarPlay (`DiPO`) as a wired iPhone over this same CDC-NCM path and bridge wirelessly
+    → **wireless CarPlay with no firmware mod** (still the stock `748×480` window, not
+    fullscreen). Precedented on factory CarPlay units; verify on a given unit.
+  - A **custom app can get IP over USB** (tether a phone / SBC as USB-Ethernet) instead of the
+    car modem — an alternative network path for a third-party app (see finding #4).
+- **Not** a route to run LIVI on the IHU: CDC-NCM is only the transport. `f-io/LIVI` and its
+  "LIVI Link" dongle need a **LIVI host** (Linux/macOS) running LIVI's CarPlay stack; the IHU
+  runs Volvo's `DiPO` on WinCE 7 and cannot drive a LIVI Link. The shared CDC-NCM driver does
+  not change that.
+
 ---
 
 ## Still open
@@ -139,3 +158,5 @@ method above.
   confirms the no-signature install this analysis found in `QtArbiter.exe`.
 - **[x119/OpenIHU](https://github.com/x119/OpenIHU)** — the upstream SDK and CarPlay tooling
   this fork builds on.
+- **[sls13n (saki)](https://github.com/sls13n)** — the `CDC-NCM` keyword behind finding #7
+  (USB networking / wireless-CarPlay-adapter path), and the Sensus SDK work.
