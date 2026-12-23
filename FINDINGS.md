@@ -135,6 +135,27 @@ Two stages that fit together:
   runs Volvo's `DiPO` on WinCE 7 and cannot drive a LIVI Link. The shared CDC-NCM driver does
   not change that.
 
+### 8. A third-party app's window is the `RunningAppArea`, **not** the CarPlay window
+- A running third-party (QtArbiter-registered) app is placed by **`HMIManager.exe`** into
+  **`ST/RunningAppArea/RunningAppArea.usc`**. `QtArbiter.exe` registers/launches the app but
+  does **not** size its window (it has no geometry/resize/fullscreen functions, only surface
+  flush) — the HMI shell owns placement.
+- The app-render rects in `layoutCreators.dat` are large: **`768x876+0+0`** (the common app
+  area), up to `768x913` and full-screen `768x1024`. There are **per-category fullscreen
+  layouts** — `bMediaFullScreen`, `bNaviFullScreen`, `bPhoneFullScreen`, `bOtherFullScreen` —
+  matching the manifest's `ApplicationCategory`.
+- **The `748x480` CarPlay size belongs to DiPO's own screen** (`CarPlay/ScrCarPlay.lyt` →
+  `ScrCarPlayVideoArea.lyt`), which is **separate** from `RunningAppArea`. So that limit is
+  DiPO-specific, not an app-window limit.
+- **Implication:** a custom MEDIA app can render into **~768×876** (≈3× DiPO's 748×480).
+  A "draw CarPlay yourself" app — e.g. fed H.264 from an external Raspberry Pi (running LIVI /
+  node-carplay) over the CDC-NCM link in finding #7 — can be **near-fullscreen without
+  flashing `HMIManager`**. This is the one no-flash path to (near-)fullscreen CarPlay.
+- **Caveat (not fully proven):** the exact `RunningAppArea` rect is read from the layout data,
+  not confirmed by decompiling the window assignment; and whether a third-party app may *claim*
+  a full `768×1024` fullscreen layout (vs the ~768×876 app area) is unverified. Status-bar
+  edge-to-edge may still need HMI changes.
+
 ---
 
 ## Still open
